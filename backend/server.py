@@ -10,7 +10,7 @@ import logging
 from pathlib import Path
 from pydantic import BaseModel
 from typing import List, Optional
-from datetime import datetime, timezone
+from datetime import datetime
 from face_service import FaceRecognitionService
 from faiss_service import FAISSService
 import numpy as np
@@ -106,7 +106,7 @@ async def upload_image(
         new_image = Image(
             file_path=str(file_path),
             event_name=event_name,
-            created_date=datetime.now(timezone.utc)
+            created_date=datetime.utcnow()
         )
         db.add(new_image)
         await db.flush()
@@ -161,6 +161,8 @@ async def upload_image(
             message=f"Successfully uploaded image with {len(face_locations)} face(s)"
         )
         
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Upload error: {e}")
         raise HTTPException(status_code=500, detail=str(e))

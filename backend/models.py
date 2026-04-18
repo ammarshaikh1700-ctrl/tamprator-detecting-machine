@@ -1,7 +1,7 @@
 from sqlalchemy import Column, String, DateTime, ForeignKey, Text, Integer, Float
 from sqlalchemy.orm import relationship
 from database import Base
-from datetime import datetime, timezone
+from datetime import datetime
 import uuid
 from pgvector.sqlalchemy import Vector
 
@@ -13,7 +13,7 @@ class Person(Base):
     
     id = Column(String(36), primary_key=True, default=generate_uuid)
     name = Column(String(255), nullable=False, index=True)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(DateTime, default=lambda: datetime.utcnow())
     
     faces = relationship('Face', back_populates='person', cascade='all, delete-orphan')
 
@@ -23,7 +23,7 @@ class Face(Base):
     id = Column(String(36), primary_key=True, default=generate_uuid)
     person_id = Column(String(36), ForeignKey('persons.id', ondelete='CASCADE'), index=True, nullable=True)
     embedding = Column(Vector(128), nullable=False)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(DateTime, default=lambda: datetime.utcnow())
     
     person = relationship('Person', back_populates='faces')
     face_images = relationship('FaceImage', back_populates='face', cascade='all, delete-orphan')
@@ -34,8 +34,8 @@ class Image(Base):
     id = Column(String(36), primary_key=True, default=generate_uuid)
     file_path = Column(String(500), nullable=False)
     event_name = Column(String(255), index=True)
-    created_date = Column(DateTime, default=lambda: datetime.now(timezone.utc))
-    uploaded_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_date = Column(DateTime, default=lambda: datetime.utcnow())
+    uploaded_at = Column(DateTime, default=lambda: datetime.utcnow())
     
     face_images = relationship('FaceImage', back_populates='image', cascade='all, delete-orphan')
 
@@ -46,7 +46,7 @@ class FaceImage(Base):
     face_id = Column(String(36), ForeignKey('faces.id', ondelete='CASCADE'), index=True)
     image_id = Column(String(36), ForeignKey('images.id', ondelete='CASCADE'), index=True)
     location = Column(Text, nullable=False)
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(DateTime, default=lambda: datetime.utcnow())
     
     face = relationship('Face', back_populates='face_images')
     image = relationship('Image', back_populates='face_images')
@@ -58,4 +58,4 @@ class Folder(Base):
     path = Column(String(500), nullable=False, unique=True)
     last_scanned = Column(DateTime)
     status = Column(String(50), default='pending')
-    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at = Column(DateTime, default=lambda: datetime.utcnow())
