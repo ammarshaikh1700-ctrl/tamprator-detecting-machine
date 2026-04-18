@@ -275,14 +275,16 @@ async def list_images(
 
 @api_router.get("/stats")
 async def get_stats(db = Depends(get_db)):
-    total_images = await db.execute(select(Image))
-    total_faces = await db.execute(select(Face))
-    total_persons = await db.execute(select(Person))
+    from sqlalchemy import func
+    
+    total_images = await db.scalar(select(func.count()).select_from(Image))
+    total_faces = await db.scalar(select(func.count()).select_from(Face))
+    total_persons = await db.scalar(select(func.count()).select_from(Person))
     
     return {
-        "total_images": len(total_images.scalars().all()),
-        "total_faces": len(total_faces.scalars().all()),
-        "total_persons": len(total_persons.scalars().all()),
+        "total_images": total_images or 0,
+        "total_faces": total_faces or 0,
+        "total_persons": total_persons or 0,
         "faiss_index_size": faiss_service.index.ntotal if faiss_service.index else 0
     }
 
@@ -290,8 +292,8 @@ app.include_router(api_router)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+    allow_credentials=False,
+    allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
