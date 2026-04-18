@@ -1,72 +1,289 @@
-from fastapi import FastAPI, APIRouter
-from dotenv import load_dotenv
+from fastapi import FastAPI, APIRouter, File, UploadFile, HTTPException, Depends, Form
+from fastapi.responses import FileResponse
 from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+from database import get_db, AsyncSessionLocal, engine, Base
+from models import Person, Face, Image, FaceImage
 import os
 import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
+from pydantic import BaseModel
+from typing import List, Optional
 from datetime import datetime, timezone
-
+from face_service import FaceRecognitionService
+from faiss_service import FAISSService
+import numpy as np
+import json
+import shutil
 
 ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+UPLOAD_DIR = Path(os.getenv('UPLOAD_DIR', './uploads'))
+UPLOAD_DIR.mkdir(exist_ok=True, parents=True)
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
-
-# Create the main app without a prefix
 app = FastAPI()
-
-# Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+face_service = FaceRecognitionService(detection_model="hog", tolerance=0.6)
+faiss_service = FAISSService(
+    index_path=os.getenv('FAISS_INDEX_PATH', './faiss_index/face_embeddings.index'),
+    metadata_path=os.getenv('FAISS_METADATA_PATH', './faiss_index/face_metadata.pkl'),
+    embedding_dim=128
+)
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
+class ImageUploadResponse(BaseModel):
+    success: bool
+    image_id: str
+    faces_detected: int
+    message: str
 
-# Add your routes to the router instead of directly to app
+class FaceSearchRequest(BaseModel):
+    k: int = 10
+    threshold: float = 0.6
+
+class FaceMatchResult(BaseModel):
+    face_id: str
+    person_id: Optional[str]
+    person_name: Optional[str]
+    image_id: str
+    image_path: str
+    event_name: Optional[str]
+    similarity_score: float
+    location: dict
+
+class SearchResponse(BaseModel):
+    success: bool
+    total_matches: int
+    matches: List[FaceMatchResult]
+    search_time_ms: float
+
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"message": "Face Recognition API", "status": "running"}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+@api_router.get("/health")
+async def health_check():
+    return {
+        "status": "healthy",
+        "faiss_index_size": faiss_service.index.ntotal if faiss_service.index else 0
+    }
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+@api_router.post("/upload-image", response_model=ImageUploadResponse)
+async def upload_image(
+    file: UploadFile = File(...),
+    event_name: Optional[str] = Form(None),
+    db = Depends(get_db)
+):
+    try:
+        file_bytes = await file.read()
+        
+        file_ext = Path(file.filename).suffix.lower()
+        if file_ext not in ['.jpg', '.jpeg', '.png', '.bmp']:
+            raise HTTPException(status_code=400, detail="Invalid file format")
+        
+        unique_filename = f"{datetime.now().timestamp()}_{file.filename}"
+        file_path = UPLOAD_DIR / unique_filename
+        
+        with open(file_path, 'wb') as f:
+            f.write(file_bytes)
+        
+        image_array = face_service.load_image_from_bytes(file_bytes)
+        face_locations = face_service.detect_faces(image_array)
+        
+        if not face_locations:
+            return ImageUploadResponse(
+                success=True,
+                image_id="",
+                faces_detected=0,
+                message="No faces detected in image"
+            )
+        
+        face_encodings = face_service.encode_faces(image_array, face_locations)
+        
+        new_image = Image(
+            file_path=str(file_path),
+            event_name=event_name,
+            created_date=datetime.now(timezone.utc)
+        )
+        db.add(new_image)
+        await db.flush()
+        
+        face_ids = []
+        metadata_list = []
+        embeddings_list = []
+        
+        for idx, (location, encoding) in enumerate(zip(face_locations, face_encodings)):
+            top, right, bottom, left = location
+            
+            new_face = Face(
+                person_id=None,
+                embedding=encoding.tolist()
+            )
+            db.add(new_face)
+            await db.flush()
+            
+            location_json = json.dumps({
+                "top": int(top),
+                "right": int(right),
+                "bottom": int(bottom),
+                "left": int(left)
+            })
+            
+            face_image = FaceImage(
+                face_id=new_face.id,
+                image_id=new_image.id,
+                location=location_json
+            )
+            db.add(face_image)
+            
+            face_ids.append(new_face.id)
+            metadata_list.append({
+                "face_id": new_face.id,
+                "image_id": new_image.id,
+                "image_path": str(file_path),
+                "event_name": event_name
+            })
+            embeddings_list.append(encoding)
+        
+        await db.commit()
+        
+        if embeddings_list:
+            embeddings_array = np.array(embeddings_list, dtype=np.float32)
+            faiss_service.add_vectors(embeddings_array, face_ids, metadata_list)
+        
+        return ImageUploadResponse(
+            success=True,
+            image_id=new_image.id,
+            faces_detected=len(face_locations),
+            message=f"Successfully uploaded image with {len(face_locations)} face(s)"
+        )
+        
+    except Exception as e:
+        logger.error(f"Upload error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
-# Include the router in the main app
+@api_router.post("/search-face", response_model=SearchResponse)
+async def search_face(
+    file: UploadFile = File(...),
+    k: int = Form(10),
+    threshold: float = Form(0.6),
+    db = Depends(get_db)
+):
+    try:
+        import time
+        start_time = time.time()
+        
+        file_bytes = await file.read()
+        image_array = face_service.load_image_from_bytes(file_bytes)
+        
+        face_locations = face_service.detect_faces(image_array)
+        if not face_locations:
+            raise HTTPException(status_code=400, detail="No face detected in uploaded image")
+        
+        face_encodings = face_service.encode_faces(image_array, face_locations)
+        query_encoding = face_encodings[0]
+        
+        results, scores = faiss_service.search(query_encoding, k=k)
+        
+        matches = []
+        for result, score in zip(results, scores):
+            if score < threshold:
+                continue
+            
+            face_id = result["face_id"]
+            
+            stmt = select(FaceImage).options(
+                selectinload(FaceImage.face).selectinload(Face.person),
+                selectinload(FaceImage.image)
+            ).where(FaceImage.face_id == face_id)
+            
+            result_obj = await db.execute(stmt)
+            face_image = result_obj.scalar_one_or_none()
+            
+            if face_image:
+                location_dict = json.loads(face_image.location)
+                
+                match = FaceMatchResult(
+                    face_id=face_id,
+                    person_id=face_image.face.person_id if face_image.face.person else None,
+                    person_name=face_image.face.person.name if face_image.face.person else None,
+                    image_id=face_image.image.id,
+                    image_path=face_image.image.file_path,
+                    event_name=face_image.image.event_name,
+                    similarity_score=score,
+                    location=location_dict
+                )
+                matches.append(match)
+        
+        search_time_ms = (time.time() - start_time) * 1000
+        
+        return SearchResponse(
+            success=True,
+            total_matches=len(matches),
+            matches=matches,
+            search_time_ms=search_time_ms
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Search error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@api_router.get("/images/{image_id}")
+async def get_image(image_id: str, db = Depends(get_db)):
+    stmt = select(Image).where(Image.id == image_id)
+    result = await db.execute(stmt)
+    image = result.scalar_one_or_none()
+    
+    if not image or not os.path.exists(image.file_path):
+        raise HTTPException(status_code=404, detail="Image not found")
+    
+    return FileResponse(image.file_path)
+
+@api_router.get("/images")
+async def list_images(
+    event_name: Optional[str] = None,
+    limit: int = 50,
+    offset: int = 0,
+    db = Depends(get_db)
+):
+    stmt = select(Image).order_by(Image.created_date.desc()).limit(limit).offset(offset)
+    
+    if event_name:
+        stmt = stmt.where(Image.event_name == event_name)
+    
+    result = await db.execute(stmt)
+    images = result.scalars().all()
+    
+    return {
+        "images": [
+            {
+                "id": img.id,
+                "file_path": img.file_path,
+                "event_name": img.event_name,
+                "created_date": img.created_date.isoformat()
+            }
+            for img in images
+        ]
+    }
+
+@api_router.get("/stats")
+async def get_stats(db = Depends(get_db)):
+    total_images = await db.execute(select(Image))
+    total_faces = await db.execute(select(Face))
+    total_persons = await db.execute(select(Person))
+    
+    return {
+        "total_images": len(total_images.scalars().all()),
+        "total_faces": len(total_faces.scalars().all()),
+        "total_persons": len(total_persons.scalars().all()),
+        "faiss_index_size": faiss_service.index.ntotal if faiss_service.index else 0
+    }
+
 app.include_router(api_router)
 
 app.add_middleware(
@@ -77,13 +294,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
 )
-logger = logging.getLogger(__name__)
-
-@app.on_event("shutdown")
-async def shutdown_db_client():
-    client.close()
