@@ -288,6 +288,23 @@ async def get_stats(db = Depends(get_db)):
         "faiss_index_size": faiss_service.index.ntotal if faiss_service.index else 0
     }
 
+@api_router.get("/indexed-paths")
+async def get_indexed_paths(db = Depends(get_db)):
+    """Get list of file paths already indexed. Desktop app uses this to skip re-uploading."""
+    result = await db.execute(select(Image.file_path))
+    paths = [row[0] for row in result.all()]
+    return {"paths": paths, "count": len(paths)}
+
+@api_router.get("/desktop-version")
+async def get_desktop_version():
+    """Latest desktop app version info for update checks."""
+    return {
+        "version": "1.0.0",
+        "min_supported": "1.0.0",
+        "download_url": "https://github.com/facevault/desktop/releases/latest",
+        "build_instructions": "https://face-match-hub-1.preview.emergentagent.com/folders"
+    }
+
 app.include_router(api_router)
 
 app.add_middleware(

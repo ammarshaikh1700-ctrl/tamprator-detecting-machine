@@ -24,7 +24,7 @@ Professional AI Photo Search Platform for photoshoot studios, similar to Google 
 
 ## Implemented Features (Phase 1 - MVP)
 **Date: Feb 2026**
-- Backend FastAPI with 6 endpoints: /upload-image, /search-face, /images/{id}, /images, /stats, /health
+- Backend FastAPI with 8 endpoints: /upload-image, /search-face, /images/{id}, /images, /stats, /health, /indexed-paths, /desktop-version
 - PostgreSQL database with pgvector extension (Supabase)
 - FAISS index for fast vector similarity search
 - Face detection and encoding using face_recognition library
@@ -34,19 +34,37 @@ Professional AI Photo Search Platform for photoshoot studios, similar to Google 
 - AI scanning animation on face search
 - Event filtering in gallery
 
+## Implemented Features (Phase 2 - Desktop Companion App)
+**Date: Feb 2026**
+- Full Electron desktop app at `/app/desktop/`
+- Main process (main.js): Window management, IPC handlers, folder permissions, settings persistence
+- Scanner module (scanner.js): Recursive folder scan, chokidar file watcher, batch upload to backend
+- Preload (preload.js): Secure context bridge for renderer-main communication
+- Renderer UI: Dark-mode interface with 3 pages (Folders, Activity, Settings)
+  - Real-time scan progress bars
+  - Live activity log with color-coded events
+  - Configurable backend URL
+  - Auto-scan on startup toggle
+- Build configuration for macOS (.dmg), Windows (.exe), Linux (.AppImage) via electron-builder
+- Desktop notifications on indexing completion
+- Persistent folder permissions via electron-store
+
 ## Prioritized Backlog (P0/P1/P2)
 
 ### P0 (Critical - Next)
-- Desktop Electron app for filesystem access
-- Local folder scanning with permissions
-- Background file watcher for auto-indexing
+- ✅ ~~Desktop Electron app for filesystem access~~ **DONE**
+- ✅ ~~Local folder scanning with permissions~~ **DONE**
+- ✅ ~~Background file watcher for auto-indexing~~ **DONE**
+- Build & publish pre-compiled installers (macOS, Windows, Linux)
+- Add WebSocket for real-time sync status updates
 
 ### P1 (Important)
-- Person clustering (auto-group faces)
+- Person clustering (auto-group faces using DBSCAN on embeddings)
 - Person album view with auto-generated labels
 - Bulk download selected photos
 - Customer selfie login (public search)
 - Face region cropping for thumbnails
+- RAW file support (CR2, NEF, ARW, DNG) in desktop scanner
 
 ### P2 (Nice to have)
 - Event gallery sharing with links
@@ -55,9 +73,10 @@ Professional AI Photo Search Platform for photoshoot studios, similar to Google 
 - Advanced search filters (date, location)
 - Face tagging and naming
 - Privacy controls
+- Auto-update for desktop app
 
 ## Next Tasks
-1. Build Electron desktop companion app
+1. Build pre-compiled installers for each platform
 2. Implement person clustering using DBSCAN on embeddings
 3. Create Person Album view page
 4. Add download/export functionality
