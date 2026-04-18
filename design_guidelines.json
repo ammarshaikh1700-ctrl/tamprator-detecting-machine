@@ -1,0 +1,119 @@
+{
+  "theme": "dark",
+  "archetype": "5 (Jewel & Luxury / Cinematic Tech)",
+  "design_philosophy": "A professional, high-performance dark mode interface that balances the sleek minimalism of Apple Photos with the heavy-duty data visualization of Adobe Lightroom. The UI recedes into the background to let the photography be the hero. Core interactions feel fluid, 'magical' (AI-driven), and hyper-responsive.",
+  "colors": {
+    "background": {
+      "main": "#0f172a",
+      "sidebar": "#020617",
+      "surface": "#1e293b",
+      "surface_hover": "#334155"
+    },
+    "text": {
+      "primary": "#f8fafc",
+      "secondary": "#94a3b8",
+      "accent": "#38bdf8"
+    },
+    "brand": {
+      "primary": "#3b82f6",
+      "neon_highlight": "#00E5FF",
+      "gradient_primary": "from-blue-600 to-purple-600",
+      "gradient_glow": "from-cyan-400 to-blue-500"
+    },
+    "status": {
+      "success": "#10b981",
+      "warning": "#f59e0b",
+      "error": "#ef4444"
+    },
+    "borders": {
+      "subtle": "rgba(255,255,255,0.08)",
+      "active": "rgba(0, 229, 255, 0.5)"
+    }
+  },
+  "typography": {
+    "heading_font": "Outfit",
+    "body_font": "Manrope",
+    "scales": {
+      "h1": "text-4xl sm:text-5xl font-bold tracking-tight text-slate-50",
+      "h2": "text-2xl sm:text-3xl font-semibold tracking-tight text-slate-100",
+      "h3": "text-xl sm:text-2xl font-medium tracking-tight text-slate-200",
+      "body": "text-base text-slate-300 leading-relaxed",
+      "small": "text-sm text-slate-400",
+      "overline": "text-xs font-semibold uppercase tracking-[0.2em] text-slate-500"
+    }
+  },
+  "layout": {
+    "spacing_system": "tailwind-scale",
+    "general_padding": "p-6 sm:p-8",
+    "grid_bento": "grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6",
+    "gallery_grid": "grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-4",
+    "sidebar_width": "w-64",
+    "surface_treatment": "Flat solid background with 1px border-white/5. Do not use glassmorphism for main content cards, use it only for sticky headers or floating action bars."
+  },
+  "components": {
+    "buttons": {
+      "primary": "bg-gradient-to-r from-blue-600 to-purple-600 text-white font-medium rounded-full px-6 py-2.5 hover:shadow-[0_0_20px_rgba(59,130,246,0.4)] transition-all duration-300",
+      "secondary": "bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700 rounded-full px-6 py-2.5 transition-colors",
+      "ghost": "text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg px-4 py-2"
+    },
+    "cards": {
+      "default": "bg-slate-800/50 border border-white/5 rounded-2xl overflow-hidden shadow-lg",
+      "image_card": "relative group rounded-xl overflow-hidden bg-slate-900 aspect-[4/5] cursor-pointer"
+    },
+    "inputs": {
+      "upload_zone": "border-2 border-dashed border-slate-700 rounded-2xl bg-slate-900/50 hover:bg-slate-800/80 hover:border-blue-500 transition-all flex flex-col items-center justify-center p-12 cursor-pointer relative overflow-hidden"
+    },
+    "tags": {
+      "event": "bg-slate-800 text-slate-300 px-3 py-1 rounded-md text-xs font-medium border border-slate-700"
+    }
+  },
+  "motion_and_interactions": {
+    "hover_states": "Images scale up slightly (scale-105) on hover with a smooth 400ms ease-out transition. Overlays fade in (opacity-0 to opacity-100).",
+    "ai_scanning": "A horizontal glowing line (bg-cyan-400 with box-shadow) animates top-to-bottom over the uploaded image continuously.",
+    "page_transitions": "Fade in and slide up (translate-y-4 to 0) staggered for list items."
+  },
+  "media": {
+    "image_urls": [
+      {
+        "url": "https://images.unsplash.com/photo-1758613654220-fa5350da34a6",
+        "category": "hero_empty_state",
+        "description": "Photographer reviewing camera in studio, used for empty states or dashboard welcome banner."
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1763677594421-f58e50cce64d",
+        "category": "uploaded_face_reference",
+        "description": "Dramatic lighting woman portrait, used as the sample 'uploaded face' to trigger the search."
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1611269186548-12fd2f937619",
+        "category": "matched_face_1",
+        "description": "Woman in neon light, used as a matched result in the gallery."
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1684254285146-1b8b8db00a8b",
+        "category": "matched_face_2",
+        "description": "Man in dark room, used as another matched result in the gallery."
+      },
+      {
+        "url": "https://images.unsplash.com/photo-1771875802948-0d0f3424fe6d",
+        "category": "ai_scanning_background",
+        "description": "Abstract neon tech streaks, used as a background layer during the 'AI scanning' animation phase."
+      }
+    ],
+    "icons": {
+      "library": "lucide-react",
+      "usage": "Use stroke-width 1.5 for a more premium, delicate feel. Use 24px for standard icons, 16px for inline text icons."
+    }
+  },
+  "testing": {
+    "requirements": "All interactive elements (buttons, links, form inputs, gallery images) MUST include a data-testid attribute. Use kebab-case, role-based naming (e.g., data-testid='upload-zone', data-testid='matched-image-card', data-testid='sidebar-nav-item')."
+  },
+  "instructions_to_main_agent": [
+    "Build a robust sidebar layout using CSS Grid or Flexbox, ensuring the main content area has a max-width for ultra-wide monitors or spans fluidly based on viewport.",
+    "Use Shadcn UI components but heavily override their default light/dark themes to match the deep slate (#0f172a) palette.",
+    "The Gallery grid is a critical feature: use aspect-ratio boxes or Masonry-like CSS (column-count or grid with varying row spans) to simulate a real photography app.",
+    "Implement the 'Scanning' state when a user uploads a photo. This should overlay the image with a scanning beam animation and a progress indicator before showing results.",
+    "Use standard HTML structure for basic sections to allow maximum styling freedom, but utilize Shadcn for complex interactions like Modals (for folder selection), Tabs (for Event/Person filtering), and Dropdowns.",
+    "Strictly adhere to the dark theme variables. Never use pure black (#000000) for large surfaces, use #020617 (Sidebar) or #0f172a (Background)."
+  ]
+}
