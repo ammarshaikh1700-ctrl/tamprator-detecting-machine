@@ -7,6 +7,8 @@ import FaceSearch from "./pages/FaceSearch";
 import UploadPhotos from "./pages/UploadPhotos";
 import Gallery from "./pages/Gallery";
 import FolderManagement from "./pages/FolderManagement";
+import Persons from "./pages/Persons";
+import PersonDetail from "./pages/PersonDetail";
 
 function App() {
   return (
@@ -18,6 +20,8 @@ function App() {
             <Route path="/search" element={<FaceSearch />} />
             <Route path="/upload" element={<UploadPhotos />} />
             <Route path="/gallery" element={<Gallery />} />
+            <Route path="/persons" element={<Persons />} />
+            <Route path="/persons/:id" element={<PersonDetail />} />
             <Route path="/folders" element={<FolderManagement />} />
           </Route>
         </Routes>

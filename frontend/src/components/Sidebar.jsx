@@ -5,15 +5,17 @@ import {
   Upload,
   Images,
   FolderOpen,
-  Sparkles,
+  Users,
   Camera,
 } from "lucide-react";
+import SyncStatus from "./SyncStatus";
 
 const navItems = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, testId: "nav-dashboard" },
   { to: "/search", label: "Face Search", icon: Search, testId: "nav-search" },
   { to: "/upload", label: "Upload Photos", icon: Upload, testId: "nav-upload" },
   { to: "/gallery", label: "Gallery", icon: Images, testId: "nav-gallery" },
+  { to: "/persons", label: "Persons", icon: Users, testId: "nav-persons" },
   { to: "/folders", label: "Folders", icon: FolderOpen, testId: "nav-folders" },
 ];
 
@@ -66,18 +68,8 @@ export default function Sidebar() {
       </nav>
 
       {/* Bottom section */}
-      <div className="p-4 border-t border-white/5">
-        <div className="glass rounded-xl p-4" data-testid="pro-banner">
-          <div className="flex items-center gap-2 mb-2">
-            <Sparkles className="w-4 h-4 text-cyan-400" strokeWidth={1.5} />
-            <span className="text-xs font-semibold text-white tracking-wide">
-              AI POWERED
-            </span>
-          </div>
-          <p className="text-[11px] text-slate-400 leading-relaxed">
-            Face recognition with 99.38% accuracy
-          </p>
-        </div>
+      <div className="p-3 border-t border-white/5 space-y-2">
+        <SyncStatus />
       </div>
     </aside>
   );

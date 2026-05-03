@@ -1,7 +1,7 @@
-from fastapi import FastAPI, APIRouter, File, UploadFile, HTTPException, Depends, Form
+from fastapi import FastAPI, APIRouter, File, UploadFile, HTTPException, Depends, Form, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from starlette.middleware.cors import CORSMiddleware
-from sqlalchemy import select
+from sqlalchemy import select, func, update
 from sqlalchemy.orm import selectinload
 from database import get_db, AsyncSessionLocal, engine, Base
 from models import Person, Face, Image, FaceImage
@@ -13,6 +13,8 @@ from typing import List, Optional
 from datetime import datetime
 from face_service import FaceRecognitionService
 from faiss_service import FAISSService
+from clustering_service import ClusteringService
+from websocket_manager import ws_manager
 import numpy as np
 import json
 import shutil
@@ -33,6 +35,7 @@ faiss_service = FAISSService(
     metadata_path=os.getenv('FAISS_METADATA_PATH', './faiss_index/face_metadata.pkl'),
     embedding_dim=128
 )
+clustering_service = ClusteringService(eps=0.5, min_samples=2)
 
 class ImageUploadResponse(BaseModel):
     success: bool
@@ -153,6 +156,14 @@ async def upload_image(
         if embeddings_list:
             embeddings_array = np.array(embeddings_list, dtype=np.float32)
             faiss_service.add_vectors(embeddings_array, face_ids, metadata_list)
+        
+        # Broadcast real-time event
+        await ws_manager.broadcast("image:uploaded", {
+            "image_id": new_image.id,
+            "faces_detected": len(face_locations),
+            "event_name": event_name,
+            "filename": file.filename
+        })
         
         return ImageUploadResponse(
             success=True,
@@ -304,6 +315,195 @@ async def get_desktop_version():
         "download_url": "https://github.com/facevault/desktop/releases/latest",
         "build_instructions": "https://face-match-hub-1.preview.emergentagent.com/folders"
     }
+
+
+# ==================== PERSON CLUSTERING ====================
+
+@api_router.post("/cluster-faces")
+async def cluster_faces(db = Depends(get_db)):
+    """Run DBSCAN clustering on all unclustered face embeddings to auto-group persons."""
+    try:
+        await ws_manager.broadcast("clustering:started", {"message": "Starting face clustering..."})
+
+        stmt = select(Face).where(Face.person_id.is_(None))
+        result = await db.execute(stmt)
+        unclustered_faces = result.scalars().all()
+
+        if len(unclustered_faces) < 2:
+            await ws_manager.broadcast("clustering:complete", {
+                "clusters_created": 0,
+                "faces_clustered": 0,
+                "message": "Not enough faces to cluster (need at least 2)"
+            })
+            return {
+                "success": True,
+                "clusters_created": 0,
+                "faces_clustered": 0,
+                "unclustered_faces": len(unclustered_faces),
+                "message": "Not enough faces to cluster"
+            }
+
+        embeddings = [np.array(f.embedding, dtype=np.float32) for f in unclustered_faces]
+        face_ids = [f.id for f in unclustered_faces]
+
+        clusters = clustering_service.cluster_faces(embeddings, face_ids)
+
+        persons_created = 0
+        faces_clustered = 0
+
+        for label, cluster_face_ids in clusters.items():
+            if label == "-1":
+                continue
+
+            persons_created += 1
+            faces_clustered += len(cluster_face_ids)
+
+            new_person = Person(name=f"Person {persons_created}")
+            db.add(new_person)
+            await db.flush()
+
+            await db.execute(
+                update(Face)
+                .where(Face.id.in_(cluster_face_ids))
+                .values(person_id=new_person.id)
+            )
+
+        await db.commit()
+
+        noise_count = len(clusters.get("-1", []))
+
+        await ws_manager.broadcast("clustering:complete", {
+            "clusters_created": persons_created,
+            "faces_clustered": faces_clustered,
+            "unclustered": noise_count
+        })
+
+        return {
+            "success": True,
+            "clusters_created": persons_created,
+            "faces_clustered": faces_clustered,
+            "unclustered_faces": noise_count,
+            "message": f"Created {persons_created} persons from {faces_clustered} faces"
+        }
+
+    except Exception as e:
+        logger.error(f"Clustering error: {e}")
+        await ws_manager.broadcast("clustering:error", {"error": str(e)})
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@api_router.get("/persons")
+async def list_persons(db = Depends(get_db)):
+    """List all auto-detected persons with face counts and sample images."""
+    stmt = select(Person).options(
+        selectinload(Person.faces).selectinload(Face.face_images).selectinload(FaceImage.image)
+    )
+    result = await db.execute(stmt)
+    persons = result.scalars().all()
+
+    person_list = []
+    for person in persons:
+        sample_image_id = None
+        sample_location = None
+
+        if person.faces and person.faces[0].face_images:
+            first_fi = person.faces[0].face_images[0]
+            sample_image_id = first_fi.image.id
+            sample_location = json.loads(first_fi.location)
+
+        person_list.append({
+            "id": person.id,
+            "name": person.name,
+            "face_count": len(person.faces),
+            "sample_image_id": sample_image_id,
+            "sample_location": sample_location,
+            "created_at": person.created_at.isoformat() if person.created_at else None
+        })
+
+    person_list.sort(key=lambda p: p["face_count"], reverse=True)
+
+    return {"persons": person_list, "total": len(person_list)}
+
+
+@api_router.get("/persons/{person_id}/photos")
+async def get_person_photos(person_id: str, db = Depends(get_db)):
+    """Get all photos containing a specific person."""
+    stmt = select(Person).options(
+        selectinload(Person.faces).selectinload(Face.face_images).selectinload(FaceImage.image)
+    ).where(Person.id == person_id)
+
+    result = await db.execute(stmt)
+    person = result.scalar_one_or_none()
+
+    if not person:
+        raise HTTPException(status_code=404, detail="Person not found")
+
+    photos = []
+    seen_image_ids = set()
+
+    for face in person.faces:
+        for face_image in face.face_images:
+            img = face_image.image
+            if img.id in seen_image_ids:
+                continue
+            seen_image_ids.add(img.id)
+            photos.append({
+                "image_id": img.id,
+                "file_path": img.file_path,
+                "event_name": img.event_name,
+                "created_date": img.created_date.isoformat(),
+                "face_location": json.loads(face_image.location)
+            })
+
+    return {
+        "person": {"id": person.id, "name": person.name, "face_count": len(person.faces)},
+        "photos": photos,
+        "total_photos": len(photos)
+    }
+
+
+@api_router.patch("/persons/{person_id}")
+async def rename_person(person_id: str, name: str = Form(...), db = Depends(get_db)):
+    """Rename an auto-generated person label to something meaningful."""
+    stmt = select(Person).where(Person.id == person_id)
+    result = await db.execute(stmt)
+    person = result.scalar_one_or_none()
+
+    if not person:
+        raise HTTPException(status_code=404, detail="Person not found")
+
+    person.name = name
+    await db.commit()
+
+    await ws_manager.broadcast("person:renamed", {"person_id": person_id, "name": name})
+
+    return {"success": True, "id": person.id, "name": person.name}
+
+
+# ==================== WEBSOCKET ====================
+
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    """WebSocket for real-time sync status between desktop app and web."""
+    await ws_manager.connect(websocket)
+    try:
+        while True:
+            data = await websocket.receive_json()
+            event_type = data.get("type", "unknown")
+            event_data = data.get("data", {})
+
+            # Broadcast desktop sync events to all connected clients
+            if event_type.startswith("desktop:"):
+                await ws_manager.broadcast(event_type, event_data)
+            elif event_type == "ping":
+                await ws_manager.send_personal(websocket, "pong", {"ok": True})
+
+    except WebSocketDisconnect:
+        ws_manager.disconnect(websocket)
+    except Exception as e:
+        logger.error(f"WebSocket error: {e}")
+        ws_manager.disconnect(websocket)
+
 
 app.include_router(api_router)
 
